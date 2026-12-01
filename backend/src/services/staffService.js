@@ -94,6 +94,13 @@ export const listStaff = async (tenantId) => {
 }
 
 export const createStaffService = async (tenantId, dto) => {
+  const name = String(dto?.name || '').trim()
+  const email = normalizeEmail(dto?.email)
+  const password = String(dto?.password || '')
+  if (!name) throw error('name_required', 'Ad zorunludur.', 400)
+  if (!email) throw error('email_required', 'E-posta zorunludur.', 400)
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw error('invalid_email', 'Geçerli bir e-posta adresi girin.', 400)
+  if (password.length < 6) throw error('password_too_short', 'Şifre en az 6 karakter olmalıdır.', 400)
   await ensureNotExpired(tenantId, dto.actorUserId || null)
   const plan = await getTenantPlan(tenantId)
   if (plan && plan.limits && typeof plan.limits.staff === 'number' && plan.limits.staff !== -1) {
@@ -103,7 +110,6 @@ export const createStaffService = async (tenantId, dto) => {
       throw error('plan_limit_exceeded', 'Personel limiti aşıldı', 403)
     }
   }
-  const email = normalizeEmail(dto.email)
   const ok = await confirmEmailAvailable(tenantId, email, null, dto.systemType)
   if (!ok) throw error('duplicate_email', 'Bu e-posta zaten kayıtlı', 409)
 
@@ -114,7 +120,7 @@ export const createStaffService = async (tenantId, dto) => {
     if (!okU) throw error('duplicate_username', 'Bu kullanıcı adı zaten kayıtlı', 409)
   }
 
-  const passwordHash = await bcrypt.hash(dto.password, 10)
+  const passwordHash = await bcrypt.hash(password, 10)
   const accessibleBranchIds = await normalizeAccessibleBranchIds(tenantId, dto)
   const branchId = accessibleBranchIds.length === 1 ? accessibleBranchIds[0] : null
   const defaultPerms = getDefaultStaffPermissions(dto.systemType)
@@ -126,7 +132,7 @@ export const createStaffService = async (tenantId, dto) => {
     branchId,
     branchIds: accessibleBranchIds,
     accessibleBranchIds,
-    name: dto.name,
+    name,
     email,
     phone: dto.phone ? String(dto.phone).trim() : '',
     role: dto.role === 'tenant_admin' ? 'tenant_admin' : 'staff',

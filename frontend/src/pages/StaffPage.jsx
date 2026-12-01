@@ -11,6 +11,25 @@ import { formatBranchSummary, normalizeBranchIdList } from '../lib/branchVisibil
 
 const isVisibleItem = (item) => item?.isDeleted !== true && item?.status !== 'deleted'
 
+const getStaffCreateErrorMessage = (responseOrError) => {
+  const code = String(responseOrError?.code || responseOrError?.error || '').toLowerCase()
+  const messages = {
+    duplicate_email: 'Bu e-posta adresiyle zaten bir hesap var. Farklı bir e-posta girin.',
+    duplicate_username: 'Bu kullanıcı adı zaten kullanılıyor. Farklı bir kullanıcı adı girin.',
+    duplicate_key: 'E-posta veya kullanıcı adı başka bir hesapta kullanılıyor. Bilgileri kontrol edin.',
+    invalid_username: 'Kullanıcı adı 3–24 karakter olmalı; yalnızca harf, rakam, nokta, alt çizgi ve tire kullanılabilir.',
+    invalid_email: 'Geçerli bir e-posta adresi girin.',
+    email_required: 'E-posta zorunludur.',
+    name_required: 'Ad zorunludur.',
+    password_too_short: 'Şifre en az 6 karakter olmalıdır.',
+    plan_limit_exceeded: 'Personel ekleme limitiniz dolmuş. Planınızı kontrol edin.'
+  }
+  if (Number(responseOrError?.status) === 409 && (!code || code === 'error')) {
+    return 'Kayıt çakışması oluştu. E-posta veya kullanıcı adı başka bir hesapta kullanılıyor olabilir; ikisini de kontrol edin.'
+  }
+  return messages[code] || responseOrError?.message || 'Personel oluşturulamadı. Bilgileri kontrol edip tekrar deneyin.'
+}
+
 const createAccessState = (branchIds = []) => {
   const normalized = normalizeBranchIdList(branchIds)
   return {
@@ -247,6 +266,10 @@ export default function StaffPage({ systemType }) {
       setFormError('Şifre zorunludur.')
       return
     }
+    if (password.length < 6) {
+      setFormError('Şifre en az 6 karakter olmalıdır.')
+      return
+    }
     if (username && !/^[a-z0-9._-]{3,24}$/i.test(username)) {
       setFormError('Kullanıcı adı 3-24 karakter olmalı; harf, rakam, nokta, alt çizgi ve tire kullanılabilir.')
       return
@@ -266,14 +289,14 @@ export default function StaffPage({ systemType }) {
       }
       const res = await api('/api/tenant/staff', { method: 'POST', body: JSON.stringify(payload), silent: true, skipBranchHeader: true })
       if (res?.success === false) {
-        setFormError(res.message || 'Bu islem icin yetkiniz yok')
+        setFormError(getStaffCreateErrorMessage(res))
         return
       }
       setItems((prev) => [res.staff, ...prev].filter(isVisibleItem))
       setCreateOpen(false)
       await refresh()
     } catch (err) {
-      setFormError(err.message)
+      setFormError(getStaffCreateErrorMessage(err))
     } finally {
       setFormLoading(false)
     }
