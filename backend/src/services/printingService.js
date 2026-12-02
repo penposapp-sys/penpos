@@ -12,6 +12,12 @@ export const normalizeSystem = (value) => {
   return v === 'canteen' ? 'canteen' : 'kermes'
 }
 
+export const normalizePrintJobPayloadType = (type, payloadType) => {
+  const requestedType = String(payloadType || 'raw').trim()
+  const normalizedType = ['raw', 'html', 'pdf_base64'].includes(requestedType) ? requestedType : 'raw'
+  return type === 'label' && normalizedType === 'raw' ? 'html' : normalizedType
+}
+
 const logicalPrinterNameByType = (typeOrCode) => {
   const v = String(typeOrCode || '').trim().toLowerCase()
   if (v === 'label') return 'Etiket Yazıcısı'
@@ -530,7 +536,7 @@ export const createJob = async (tenantId, system, actorUserId, input) => {
   const idempotencyKey = String(input?.meta?.idempotencyKey || '').trim()
   const requestedProfileId = String(input?.profileId || '').trim()
   const stationIdRaw = String(input?.stationId || '').trim()
-  const payloadType = String(input?.payload?.type || input?.payloadType || 'raw').trim()
+  const requestedPayloadType = String(input?.payload?.type || input?.payloadType || 'raw').trim()
   const payloadContent = String(input?.payload?.content || input?.payloadContent || '')
   if (!['receipt', 'label'].includes(type)) throw error('invalid_request', 'Invalid type', 400)
   if (idempotencyKey.length > 200) throw error('invalid_request', 'Invalid idempotencyKey', 400)
@@ -604,7 +610,7 @@ export const createJob = async (tenantId, system, actorUserId, input) => {
       profileId: new mongoose.Types.ObjectId(String((resolvedProfile?.id || prf.id))),
       status: 'queued',
       payload: {
-        type: ['raw', 'html', 'pdf_base64'].includes(payloadType) ? payloadType : 'raw',
+        type: normalizePrintJobPayloadType(type, requestedPayloadType),
         content: payloadContent
       },
       meta: input?.meta && typeof input.meta === 'object' ? input.meta : {},
