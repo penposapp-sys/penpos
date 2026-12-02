@@ -12,7 +12,7 @@ import { invertTsplBitmap } from './labelBitmap.js'
 import { getTsplLabelText } from './labelPayload.js'
 import { getPrintOrientation } from './printOrientation.js'
 
-const AGENT_VERSION = '0.1.23'
+const AGENT_VERSION = '0.1.24'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const readJson = async (p) => {
