@@ -3,9 +3,12 @@ import test from 'node:test'
 import { normalizePrintJobPayloadType } from './printingService.js'
 
 test('raw payload types remain raw', () => {
-  assert.equal(normalizePrintJobPayloadType('raw'), 'raw')
+  assert.equal(normalizePrintJobPayloadType('label', 'raw'), 'raw')
+  assert.equal(normalizePrintJobPayloadType('receipt', 'raw'), 'raw')
 })
 
-test('explicit PDF payloads remain PDFs', () => {
-  assert.equal(normalizePrintJobPayloadType('pdf_base64'), 'pdf_base64')
+test('legacy HTML label jobs are sent as raw while other formats are preserved', () => {
+  assert.equal(normalizePrintJobPayloadType('label', 'html'), 'raw')
+  assert.equal(normalizePrintJobPayloadType('receipt', 'html'), 'html')
+  assert.equal(normalizePrintJobPayloadType('label', 'pdf_base64'), 'pdf_base64')
 })

@@ -12,9 +12,10 @@ export const normalizeSystem = (value) => {
   return v === 'canteen' ? 'canteen' : 'kermes'
 }
 
-export const normalizePrintJobPayloadType = (payloadType) => {
+export const normalizePrintJobPayloadType = (jobType, payloadType) => {
   const requestedType = String(payloadType || 'raw').trim()
-  return ['raw', 'html', 'pdf_base64'].includes(requestedType) ? requestedType : 'raw'
+  const normalizedType = ['raw', 'html', 'pdf_base64'].includes(requestedType) ? requestedType : 'raw'
+  return jobType === 'label' && normalizedType === 'html' ? 'raw' : normalizedType
 }
 
 const logicalPrinterNameByType = (typeOrCode) => {
@@ -609,7 +610,7 @@ export const createJob = async (tenantId, system, actorUserId, input) => {
       profileId: new mongoose.Types.ObjectId(String((resolvedProfile?.id || prf.id))),
       status: 'queued',
       payload: {
-        type: normalizePrintJobPayloadType(requestedPayloadType),
+        type: normalizePrintJobPayloadType(type, requestedPayloadType),
         content: payloadContent
       },
       meta: input?.meta && typeof input.meta === 'object' ? input.meta : {},

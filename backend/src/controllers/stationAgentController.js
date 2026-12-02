@@ -411,7 +411,7 @@ export const claimNext = async (req, res) => {
         id: jobId,
         type: String(job.type || ''),
         fileUrl,
-        payloadType: String(job?.payload?.type || ''),
+        payloadType: printingService.normalizePrintJobPayloadType(job?.type, job?.payload?.type),
         rawContent,
         profileId: String(job.profileId || ''),
         printerName,
