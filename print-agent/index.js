@@ -10,8 +10,9 @@ import { resolveWindowsPrinterName } from './printerName.js'
 import { decodeRawPayload } from './rawPayload.js'
 import { invertTsplBitmap } from './labelBitmap.js'
 import { getTsplLabelText } from './labelPayload.js'
+import { getPrintOrientation } from './printOrientation.js'
 
-const AGENT_VERSION = '0.1.22'
+const AGENT_VERSION = '0.1.23'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const readJson = async (p) => {
@@ -874,7 +875,7 @@ const main = async () => {
     try {
       const printerName = String(job.printerName || job.printer || job?.printSettings?.printerName || '').trim()
       const copies = Math.max(1, Math.min(10, Number(job.copies || job?.printSettings?.copies || 1)))
-      const orientation = String(job?.type || '').trim().toLowerCase() === 'label' ? 'auto' : 'portrait'
+      const orientation = getPrintOrientation(job?.type)
       const payloadType = String(job?.payloadType || '').trim().toLowerCase()
       const rawContent = String(job?.rawContent || '').trim()
       const pdfBase64 = String(job?.content?.data || job?.pdfBase64 || '')
