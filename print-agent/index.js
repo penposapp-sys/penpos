@@ -11,8 +11,9 @@ import { decodeRawPayload } from './rawPayload.js'
 import { invertTsplBitmap } from './labelBitmap.js'
 import { getTsplLabelText } from './labelPayload.js'
 import { getPrintOrientation } from './printOrientation.js'
+import { getJobPollIntervalMs } from './printScheduling.js'
 
-const AGENT_VERSION = '0.1.24'
+const AGENT_VERSION = '0.1.26'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const readJson = async (p) => {
@@ -681,7 +682,7 @@ const main = async () => {
   const stationId = String(cfg.stationId || '').trim()
   const stationSecret = String(cfg.stationSecret || '').trim()
   const agentId = await ensureAgentId(baseDir)
-  const jobPollIntervalMs = Math.max(500, Number(cfg.jobPollIntervalMs || 1500))
+  const jobPollIntervalMs = getJobPollIntervalMs(cfg.jobPollIntervalMs)
   const heartbeatIntervalMs = Math.max(2000, Number(cfg.heartbeatIntervalMs || 10000))
   const requestTimeoutMs = Math.max(2000, Number(cfg.requestTimeoutMs || 20000))
   const updateCheckIntervalMs = Math.max(30000, Number(cfg.updateCheckIntervalMs || 300000))
@@ -767,74 +768,90 @@ const main = async () => {
   let lastUpdateCheckAt = 0
   let backoffMs = 1000
   let pollingStarted = false
+  let heartbeatInFlight = false
+  let updateCheckInFlight = false
+
+  const sendHeartbeat = async () => {
+    if (heartbeatInFlight) return
+    heartbeatInFlight = true
+    try {
+      const printers = await listPrintersWindows()
+      await httpJson(hbUrl, {
+        method: 'POST',
+        headers: buildHeaders(),
+        body: {
+          printers,
+          hostname: os.hostname(),
+          at: new Date().toISOString(),
+          version: AGENT_VERSION
+        },
+        timeoutMs: requestTimeoutMs
+      })
+      status.backendOnline = true
+      status.lastHeartbeatAt = new Date().toISOString()
+      status.printers = printers
+      log('info', '[HEARTBEAT] gönderildi', { printers: printers.length })
+    } catch (e) {
+      status.backendOnline = false
+      if (e?.status === 401) {
+        log('error', '[HEARTBEAT] 401 station auth failed → secret yanlış/eskimiş')
+        try { await auth() } catch {}
+      } else if (e?.status === 409) {
+        log('error', '[HEARTBEAT] 409 bu Print Agent istasyon sahibi değil')
+      } else {
+        log('error', '[HEARTBEAT] Network error → backendBaseUrl yanlış/LAN kapalı')
+      }
+    } finally {
+      heartbeatInFlight = false
+    }
+  }
+
+  const checkForAgentUpdate = async () => {
+    if (updateCheckInFlight) return
+    updateCheckInFlight = true
+    try {
+      const manifest = await httpJson(updateManifestUrl, { timeoutMs: requestTimeoutMs })
+      const latestVersion = String(manifest?.version || '').trim()
+      status.update = {
+        available: !!latestVersion && compareVersions(latestVersion, AGENT_VERSION) > 0,
+        latestVersion,
+        lastCheckedAt: new Date().toISOString()
+      }
+      if (status.update.available) {
+        log('info', '[UPDATE] Yeni surum bulundu', { currentVersion: AGENT_VERSION, latestVersion })
+        if (autoUpdate) {
+          const started = await triggerSelfUpdate({
+            manifest,
+            configPath,
+            baseDir,
+            headers: buildHeaders(),
+            timeoutMs: Math.max(15000, requestTimeoutMs),
+            log
+          })
+          if (started) process.exit(0)
+        }
+      }
+    } catch (e) {
+      status.update = {
+        ...status.update,
+        lastCheckedAt: new Date().toISOString()
+      }
+      log('warn', '[UPDATE] Surum kontrolu basarisiz', { message: String(e?.message || e) })
+    } finally {
+      updateCheckInFlight = false
+    }
+  }
 
   while (true) {
     const now = Date.now()
     if (now - lastHb > heartbeatIntervalMs) {
       lastHb = now
-      const printers = await listPrintersWindows()
-      try {
-        await httpJson(hbUrl, {
-          method: 'POST',
-          headers: buildHeaders(),
-          body: {
-            printers,
-            hostname: os.hostname(),
-            at: new Date().toISOString(),
-            version: AGENT_VERSION
-          },
-          timeoutMs: requestTimeoutMs
-        })
-        status.backendOnline = true
-        status.lastHeartbeatAt = new Date().toISOString()
-        status.printers = printers
-        log('info', '[HEARTBEAT] gönderildi', { printers: printers.length })
-      } catch (e) {
-        status.backendOnline = false
-        if (e?.status === 401) {
-          log('error', '[HEARTBEAT] 401 station auth failed → secret yanlış/eskimiş')
-          try { await auth() } catch {}
-        } else if (e?.status === 409) {
-          log('error', '[HEARTBEAT] 409 bu Print Agent istasyon sahibi değil')
-        } else {
-          log('error', '[HEARTBEAT] Network error → backendBaseUrl yanlış/LAN kapalı')
-        }
-      }
+      void sendHeartbeat()
     }
 
     if (now - lastUpdateCheckAt > updateCheckIntervalMs) {
       lastUpdateCheckAt = now
-      try {
-        const manifest = await httpJson(updateManifestUrl, { timeoutMs: requestTimeoutMs })
-        const latestVersion = String(manifest?.version || '').trim()
-        status.update = {
-          available: !!latestVersion && compareVersions(latestVersion, AGENT_VERSION) > 0,
-          latestVersion,
-          lastCheckedAt: new Date().toISOString()
-        }
-        if (status.update.available) {
-          log('info', '[UPDATE] Yeni surum bulundu', { currentVersion: AGENT_VERSION, latestVersion })
-          if (autoUpdate) {
-            const started = await triggerSelfUpdate({
-              manifest,
-              configPath,
-              baseDir,
-              headers: buildHeaders(),
-              timeoutMs: Math.max(15000, requestTimeoutMs),
-              log
-            })
-            if (started) {
-              process.exit(0)
-            }
-          }
-        }
-      } catch (e) {
-        status.update = {
-          ...status.update,
-          lastCheckedAt: new Date().toISOString()
-        }
-        log('warn', '[UPDATE] Surum kontrolu basarisiz', { message: String(e?.message || e) })
-      }
+      void checkForAgentUpdate()
     }
 
     let claim = null

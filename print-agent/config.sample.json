@@ -8,6 +8,6 @@
   "autoUpdate": true,
   "updateCheckIntervalMs": 300000,
   "heartbeatIntervalMs": 10000,
-  "jobPollIntervalMs": 1500,
+  "jobPollIntervalMs": 500,
   "requestTimeoutMs": 20000
 }
