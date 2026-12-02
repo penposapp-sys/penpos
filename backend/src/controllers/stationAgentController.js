@@ -410,6 +410,7 @@ export const claimNext = async (req, res) => {
       job: {
         id: jobId,
         type: String(job.type || ''),
+        createdAt: job.createdAt || null,
         fileUrl,
         payloadType: printingService.normalizePrintJobPayloadType(job?.type, job?.payload?.type),
         rawContent,

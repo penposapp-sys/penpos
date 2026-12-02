@@ -13,7 +13,7 @@ import { getTsplLabelText } from './labelPayload.js'
 import { getPrintOrientation } from './printOrientation.js'
 import { getJobPollIntervalMs } from './printScheduling.js'
 
-const AGENT_VERSION = '0.1.26'
+const AGENT_VERSION = '0.1.27'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const readJson = async (p) => {
@@ -501,10 +501,11 @@ const startStatusServer = ({ port, getStatus, log }) => {
   return server
 }
 
-const printPdf = async ({ sumatraPath, printerName, pdfPath, orientation = 'portrait' }) => {
+const printPdf = async ({ sumatraPath, printerName, pdfPath, orientation = 'portrait', availablePrinters = [] }) => {
   const exe = String(sumatraPath || '').trim()
   const requested = String(printerName || '').trim()
-  const prn = resolveWindowsPrinterName(requested, await listPrintersWindows())
+  const printers = availablePrinters.length > 0 ? availablePrinters : await listPrintersWindows()
+  const prn = resolveWindowsPrinterName(requested, printers)
   const dir = String(orientation || '').trim().toLowerCase()
   if (!exe) throw new Error('sumatraPath missing')
   if (!prn) throw new Error('printerName missing')
@@ -527,9 +528,10 @@ const selectThermalReceiptContent = (job) => {
   return candidateRaw || candidateText || rawContent
 }
 
-const printRawText = async ({ printerName, content, txtPath, encoding = 'cp857' }) => {
+const printRawText = async ({ printerName, content, txtPath, encoding = 'cp857', availablePrinters = [] }) => {
   const requested = String(printerName || '').trim()
-  const prn = resolveWindowsPrinterName(requested, await listPrintersWindows())
+  const printers = availablePrinters.length > 0 ? availablePrinters : await listPrintersWindows()
+  const prn = resolveWindowsPrinterName(requested, printers)
   if (!prn) throw new Error('printerName missing')
   const rawBinary = Buffer.isBuffer(content)
   const normalizedEncoding = String(encoding || 'cp857').trim().toLowerCase()
@@ -543,8 +545,6 @@ const printRawText = async ({ printerName, content, txtPath, encoding = 'cp857' 
     '$txtPath = ' + psQuote(txtPath),
     `$codePage = ${String(codePage)}`,
     `$rawBinary = $${rawBinary ? 'true' : 'false'}`,
-    '$availablePrinters = @(Get-Printer | Select-Object -ExpandProperty Name)',
-    'if ($availablePrinters -notcontains $printerName) { throw "Printer not found: $printerName" }',
     '$printed = $false',
     'try {',
     '  $bytes = [System.Convert]::FromBase64String($contentBase64)',
@@ -888,9 +888,18 @@ const main = async () => {
     const jobId = jobIdRaw
     const completeUrl = `${backendBaseUrl}/api/printing/jobs/${encodeURIComponent(jobId)}/complete`
     const failUrl = `${backendBaseUrl}/api/printing/jobs/${encodeURIComponent(jobId)}/fail`
+    const queuedAt = Date.parse(String(job?.createdAt || ''))
+    const queueWaitMs = Number.isFinite(queuedAt) ? Math.max(0, Date.now() - queuedAt) : null
+    log('info', '[PRINT_TIMING] job claimed', {
+      jobId,
+      type: String(job?.type || ''),
+      queueWaitMs
+    })
 
     try {
+      const jobStartedAt = Date.now()
       const printerName = String(job.printerName || job.printer || job?.printSettings?.printerName || '').trim()
+      const availablePrinters = status.printers
       const copies = Math.max(1, Math.min(10, Number(job.copies || job?.printSettings?.copies || 1)))
       const orientation = getPrintOrientation(job?.type)
       const payloadType = String(job?.payloadType || '').trim().toLowerCase()
@@ -909,21 +918,29 @@ const main = async () => {
           || job?.meta?.renderOrderReceiptPdf === true
         const rawPayload = decodeRawPayload(thermalContent, thermalEncoding, { requireBase64: requiresBase64 })
         try {
+          const spoolStartedAt = Date.now()
           for (let i = 0; i < copies; i++) {
-            await printRawText({ printerName, content: rawPayload, txtPath: txtTmp, encoding: thermalEncoding })
+            await printRawText({ printerName, content: rawPayload, txtPath: txtTmp, encoding: thermalEncoding, availablePrinters })
           }
+          const spoolMs = Date.now() - spoolStartedAt
           await httpJson(completeUrl, { method: 'PATCH', headers: buildHeaders(), timeoutMs: requestTimeoutMs })
+          log('info', '[PRINT_TIMING] receipt job completed', { jobId, spoolMs, totalMs: Date.now() - jobStartedAt })
         } finally {
           await fs.unlink(txtTmp).catch(() => {})
         }
       } else if (String(job?.type || '').trim().toLowerCase() === 'label' && payloadType === 'raw' && rawContent) {
         const txtTmp = path.join(spoolDir, `job-${jobId}.txt`)
+        const renderStartedAt = Date.now()
         const tsplPayload = await buildTsplLabelPayload(rawContent, printOptions, job?.meta || {})
+        const renderMs = Date.now() - renderStartedAt
         try {
+          const spoolStartedAt = Date.now()
           for (let i = 0; i < copies; i++) {
-            await printRawText({ printerName, content: tsplPayload, txtPath: txtTmp })
+            await printRawText({ printerName, content: tsplPayload, txtPath: txtTmp, availablePrinters })
           }
+          const spoolMs = Date.now() - spoolStartedAt
           await httpJson(completeUrl, { method: 'PATCH', headers: buildHeaders(), timeoutMs: requestTimeoutMs })
+          log('info', '[PRINT_TIMING] label job completed', { jobId, renderMs, spoolMs, totalMs: Date.now() - jobStartedAt })
         } finally {
           await fs.unlink(txtTmp).catch(() => {})
         }
@@ -941,7 +958,7 @@ const main = async () => {
         await fs.writeFile(tmp, pdfBuf)
         try {
           for (let i = 0; i < copies; i++) {
-            await printPdf({ sumatraPath, printerName, pdfPath: tmp, orientation })
+            await printPdf({ sumatraPath, printerName, pdfPath: tmp, orientation, availablePrinters })
           }
           await httpJson(completeUrl, { method: 'PATCH', headers: buildHeaders(), timeoutMs: requestTimeoutMs })
         } finally {
