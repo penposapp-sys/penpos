@@ -8,9 +8,10 @@ import { spawn } from 'child_process'
 import crypto from 'crypto'
 import { resolveWindowsPrinterName } from './printerName.js'
 import { decodeRawPayload } from './rawPayload.js'
+import { invertTsplBitmap } from './labelBitmap.js'
 import { getTsplLabelText } from './labelPayload.js'
 
-const AGENT_VERSION = '0.1.20'
+const AGENT_VERSION = '0.1.22'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const readJson = async (p) => {
@@ -397,7 +398,7 @@ foreach ($block in $blocks) { $block.font.Dispose() }
 $format.Dispose(); $graphics.Dispose(); $bitmap.Dispose()
 `
   const { out } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { timeoutMs: 30000 })
-  const bitmap = Buffer.from(String(out || '').trim(), 'base64')
+  const bitmap = invertTsplBitmap(Buffer.from(String(out || '').trim(), 'base64'), widthDots)
   const expectedBytes = Math.ceil(widthDots / 8) * heightDots
   if (bitmap.length !== expectedBytes) throw new Error(`Label bitmap generation failed (${bitmap.length}/${expectedBytes} bytes)`)
   return bitmap
