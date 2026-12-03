@@ -19,6 +19,7 @@ const getStaffCreateErrorMessage = (responseOrError) => {
     duplicate_key: 'E-posta veya kullanıcı adı başka bir hesapta kullanılıyor. Bilgileri kontrol edin.',
     invalid_username: 'Kullanıcı adı 3–24 karakter olmalı; yalnızca harf, rakam, nokta, alt çizgi ve tire kullanılabilir.',
     invalid_email: 'Geçerli bir e-posta adresi girin.',
+    username_required: 'Kullanıcı adı zorunludur.',
     email_required: 'E-posta zorunludur.',
     name_required: 'Ad zorunludur.',
     password_too_short: 'Şifre en az 6 karakter olmalıdır.',
@@ -254,11 +255,15 @@ export default function StaffPage({ systemType }) {
       setFormError('Ad zorunludur.')
       return
     }
-    if (!email) {
+    if (systemType === 'kermes' && !username) {
+      setFormError('Kullanıcı adı zorunludur.')
+      return
+    }
+    if (!email && systemType !== 'kermes') {
       setFormError('E-posta zorunludur.')
       return
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setFormError('Geçerli bir e-posta adresi girin.')
       return
     }
@@ -281,7 +286,7 @@ export default function StaffPage({ systemType }) {
         ...createForm,
         name,
         username,
-        email,
+        email: email || undefined,
         password,
         systemType,
         permissions: canonicalizePermissions(createForm.permissions || []),
@@ -440,7 +445,7 @@ export default function StaffPage({ systemType }) {
                     <tr key={staff.id}>
                       <td>{staff.name}</td>
                       <td>{staff.username || '-'}</td>
-                      <td>{staff.email}</td>
+                      <td>{staff.email || '-'}</td>
                       <td>{staff.isActive ? 'Aktif' : 'Pasif'}</td>
                       <td style={{ minWidth: 220 }}>{branchSummary(staff)}</td>
                       <td>{permCount > 0 ? `${permCount} izin` : '-'}</td>
@@ -464,7 +469,7 @@ export default function StaffPage({ systemType }) {
                 <div style={{ fontWeight: 900, color: '#0f172a' }}>{staff.name}</div>
                 <div style={{ marginTop: 8, display: 'grid', gap: 4, color: '#64748b', fontSize: 13 }}>
                   <span>Kullanıcı adı: {staff.username || '-'}</span>
-                  <span>E-posta: {staff.email}</span>
+                  <span>E-posta: {staff.email || '-'}</span>
                   <span>Durum: {staff.isActive ? 'Aktif' : 'Pasif'}</span>
                   <span>Şubeler: {branchSummary(staff)}</span>
                   <span>İzin: {(staff.permissions || []).length}</span>
@@ -497,17 +502,17 @@ export default function StaffPage({ systemType }) {
         )}
       >
         <form id="staff-create-form" onSubmit={onCreate} noValidate style={{ display: 'grid', gap: 12 }}>
-          <SettingsField label="Ad">
-            <input className="settings-ui-input" value={createForm.name} onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })} />
+          <SettingsField label="Ad *">
+            <input className="settings-ui-input" value={createForm.name} onChange={(event) => setCreateForm({ ...createForm, name: event.target.value })} required />
           </SettingsField>
-          <SettingsField label="Kullanıcı Adı">
-            <input className="settings-ui-input" value={createForm.username} onChange={(event) => setCreateForm({ ...createForm, username: event.target.value })} placeholder="Örnek: garson1" />
+          <SettingsField label={systemType === 'kermes' ? 'Kullanıcı Adı *' : 'Kullanıcı Adı'}>
+            <input className="settings-ui-input" value={createForm.username} onChange={(event) => setCreateForm({ ...createForm, username: event.target.value })} placeholder="Örnek: garson1" required={systemType === 'kermes'} />
           </SettingsField>
-          <SettingsField label="E-posta">
-            <input className="settings-ui-input" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} />
+          <SettingsField label={systemType === 'kermes' ? 'E-posta' : 'E-posta *'}>
+            <input className="settings-ui-input" type="email" value={createForm.email} onChange={(event) => setCreateForm({ ...createForm, email: event.target.value })} required={systemType !== 'kermes'} />
           </SettingsField>
-          <SettingsField label="Şifre">
-            <input className="settings-ui-input" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} />
+          <SettingsField label="Şifre *">
+            <input className="settings-ui-input" type="password" value={createForm.password} onChange={(event) => setCreateForm({ ...createForm, password: event.target.value })} required />
           </SettingsField>
           <BranchAccessField
             label="Görebileceği Şubeler"

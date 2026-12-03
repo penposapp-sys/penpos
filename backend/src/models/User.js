@@ -39,9 +39,14 @@ const userSchema = new mongoose.Schema({
   },
   email: {
     type: String,
-    required: true,
+    required: function () {
+      return !(this.role === 'staff' && this.systemType === 'kermes')
+    },
     index: true,
-    set: (v) => String(v || '').trim().toLowerCase()
+    set: (v) => {
+      const email = String(v || '').trim().toLowerCase()
+      return email || undefined
+    }
   },
   phone: { type: String, default: '' },
   passwordHash: { type: String, required: true },
@@ -58,8 +63,8 @@ const userSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 })
 
-userSchema.index({ email: 1, systemType: 1 }, { unique: true, partialFilterExpression: { systemType: { $type: 'string' } } })
-userSchema.index({ email: 1, regionSystemType: 1 }, { unique: true, partialFilterExpression: { regionSystemType: { $type: 'string' } } })
+userSchema.index({ email: 1, systemType: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' }, systemType: { $type: 'string' } } })
+userSchema.index({ email: 1, regionSystemType: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' }, regionSystemType: { $type: 'string' } } })
 userSchema.index({ tenantId: 1, email: 1 })
 userSchema.index(
   { tenantId: 1, username: 1 },

@@ -24,10 +24,21 @@ const syncUserIndexes = async () => {
       await collection.dropIndex(legacyTenantUsername.name)
       logger.info(`Dropped legacy users index: ${legacyTenantUsername.name}`)
     }
-    const legacyEmailSystemType = indexes.find((idx) => idx.name === 'email_1_systemType_1' && !idx.partialFilterExpression)
-    if (legacyEmailSystemType) {
-      await collection.dropIndex(legacyEmailSystemType.name)
-      logger.info(`Dropped legacy users index: ${legacyEmailSystemType.name}`)
+    const staleEmailSystemType = indexes.find((idx) =>
+      idx.name === 'email_1_systemType_1' &&
+      idx.partialFilterExpression?.email?.$type !== 'string'
+    )
+    if (staleEmailSystemType) {
+      await collection.dropIndex(staleEmailSystemType.name)
+      logger.info(`Dropped stale users index: ${staleEmailSystemType.name}`)
+    }
+    const staleEmailRegionSystemType = indexes.find((idx) =>
+      idx.name === 'email_1_regionSystemType_1' &&
+      idx.partialFilterExpression?.email?.$type !== 'string'
+    )
+    if (staleEmailRegionSystemType) {
+      await collection.dropIndex(staleEmailRegionSystemType.name)
+      logger.info(`Dropped stale users index: ${staleEmailRegionSystemType.name}`)
     }
     await User.syncIndexes()
   } catch (err) {

@@ -43,6 +43,19 @@ const normalizeUsername = (username) => {
 }
 const USERNAME_RE = /^[a-z0-9._-]{3,24}$/
 
+export const normalizeStaffIdentity = (dto = {}) => {
+  const email = normalizeEmail(dto.email)
+  const username = normalizeUsername(dto.username)
+  const isRestaurantStaff = dto.systemType === 'kermes' && dto.role !== 'tenant_admin'
+
+  if (!email && !isRestaurantStaff) throw error('email_required', 'E-posta zorunludur.', 400)
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw error('invalid_email', 'Geçerli bir e-posta adresi girin.', 400)
+  if (isRestaurantStaff && !username) throw error('username_required', 'Kullanıcı adı zorunludur.', 400)
+  if (username && !USERNAME_RE.test(username)) throw error('invalid_username', 'Geçersiz kullanıcı adı', 400)
+
+  return { email: email || undefined, username }
+}
+
 const normalizeAccessibleBranchIds = async (tenantId, dto, currentStaff = null) => {
   const explicit = dto?.accessibleBranchIds !== undefined
     ? dto.accessibleBranchIds
@@ -72,7 +85,7 @@ const toStaffDto = (staff) => {
   return {
     id: staff.id,
     name: staff.name,
-    email: staff.email,
+    email: staff.email || '',
     username: staff.username || null,
     phone: staff.phone || '',
     role: staff.role || 'staff',
@@ -95,11 +108,9 @@ export const listStaff = async (tenantId) => {
 
 export const createStaffService = async (tenantId, dto) => {
   const name = String(dto?.name || '').trim()
-  const email = normalizeEmail(dto?.email)
   const password = String(dto?.password || '')
   if (!name) throw error('name_required', 'Ad zorunludur.', 400)
-  if (!email) throw error('email_required', 'E-posta zorunludur.', 400)
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw error('invalid_email', 'Geçerli bir e-posta adresi girin.', 400)
+  const { email, username } = normalizeStaffIdentity(dto)
   if (password.length < 6) throw error('password_too_short', 'Şifre en az 6 karakter olmalıdır.', 400)
   await ensureNotExpired(tenantId, dto.actorUserId || null)
   const plan = await getTenantPlan(tenantId)
@@ -110,11 +121,10 @@ export const createStaffService = async (tenantId, dto) => {
       throw error('plan_limit_exceeded', 'Personel limiti aşıldı', 403)
     }
   }
-  const ok = await confirmEmailAvailable(tenantId, email, null, dto.systemType)
-  if (!ok) throw error('duplicate_email', 'Bu e-posta zaten kayıtlı', 409)
-
-  const username = normalizeUsername(dto.username)
-  if (username && !USERNAME_RE.test(username)) throw error('invalid_username', 'Geçersiz kullanıcı adı', 400)
+  if (email) {
+    const ok = await confirmEmailAvailable(tenantId, email, null, dto.systemType)
+    if (!ok) throw error('duplicate_email', 'Bu e-posta zaten kayıtlı', 409)
+  }
   if (username) {
     const okU = await confirmUsernameAvailable(tenantId, username)
     if (!okU) throw error('duplicate_username', 'Bu kullanıcı adı zaten kayıtlı', 409)
@@ -141,7 +151,7 @@ export const createStaffService = async (tenantId, dto) => {
     permissions: staffPermissions,
     systemType: dto.systemType
   })
-  await (await import('./auditService.js')).log(tenantId, dto.actorUserId || tenantId, 'staff_create', 'User', staff.id, { email: staff.email, systemType: staff.systemType })
+  await (await import('./auditService.js')).log(tenantId, dto.actorUserId || tenantId, 'staff_create', 'User', staff.id, { email: staff.email || '', systemType: staff.systemType })
   return toStaffDto(staff)
 }
 
