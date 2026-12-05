@@ -69,6 +69,41 @@ const formatTimeAgo = (value) => {
   return `${Math.floor(diffHours / 24)} gün önce`
 }
 
+const buildCallAgentStatus = (response) => {
+  if (!response?.ok || response?.success === false) {
+    return {
+      label: 'Çağrı Ajanı',
+      value: 'Kontrol Edilemiyor',
+      tone: 'neutral',
+      note: response?.message || 'Çağrı ajanı durumu alınamadı.'
+    }
+  }
+
+  const activeDeviceCount = Math.max(0, Number(response.activeDeviceCount || 0))
+  const connectedDeviceCount = Math.max(0, Number(response.connectedDeviceCount || 0))
+  const statusLabels = {
+    connected: { value: 'Bağlı', tone: 'green' },
+    waiting: { value: 'Bekleniyor', tone: 'orange' },
+    offline: { value: 'Çevrimdışı', tone: 'red' },
+    not_configured: { value: 'Eşleştirilmedi', tone: 'neutral' }
+  }
+  const display = statusLabels[response.status] || { value: 'Bilinmiyor', tone: 'neutral' }
+  const details = [
+    activeDeviceCount > 1 ? `${connectedDeviceCount}/${activeDeviceCount} cihaz bağlı` : '',
+    response.deviceName ? `Cihaz: ${response.deviceName}` : '',
+    response.version ? `Sürüm: ${response.version}` : '',
+    response.lastHeartbeatAt ? `Son heartbeat: ${formatTimeAgo(response.lastHeartbeatAt)}` : ''
+  ].filter(Boolean)
+
+  return {
+    label: 'Çağrı Ajanı',
+    ...display,
+    note: details.join(' · ') || (activeDeviceCount > 0
+      ? 'Cihaz eşleştirildi, henüz heartbeat alınmadı.'
+      : 'Henüz çağrı ajanı eşleştirilmedi.')
+  }
+}
+
 const formatDecimal = (value) => {
   const n = Number(value)
   if (!Number.isFinite(n)) return '0,00'
@@ -782,7 +817,8 @@ const buildFallbackOperationsSnapshot = () => ({
     { label: 'İnternet', value: 'Kontrol Ediliyor', tone: 'orange' },
     { label: 'Terminal', value: 'Hazır', tone: 'green' },
     { label: 'Yazdırma Aracısı', value: 'Bekleniyor', tone: 'orange' },
-    { label: 'Veri Senkronu', value: 'Bekleniyor', tone: 'orange' }
+    { label: 'Veri Senkronu', value: 'Bekleniyor', tone: 'orange' },
+    { label: 'Çağrı Ajanı', value: 'Kontrol Ediliyor', tone: 'orange' }
   ],
   alerts: [
     { title: 'Yazıcı gecikmesi', badge: 'Takip', message: 'Yazdırma aracısı bağlantısı kontrol edilmeli.', tone: 'orange' },
@@ -812,7 +848,7 @@ const getKitchenActiveItems = (order) => (
   getKitchenOrderItems(order).filter((item) => ACTIVE_KITCHEN_ITEM_STATUSES.includes(String(item?.status || '').trim()))
 )
 
-const createOperationsSnapshot = ({ reportRes, tableRes, kitchenRes, deliveryRes, stationRes, online, orderDetailsById }) => {
+const createOperationsSnapshot = ({ reportRes, tableRes, kitchenRes, deliveryRes, stationRes, callAgentRes, online, orderDetailsById }) => {
   const sales = reportRes?.sales || {}
   const cancelled = reportRes?.cancelled || {}
   const tables = Array.isArray(tableRes?.tables) ? tableRes.tables : []
@@ -875,7 +911,8 @@ const createOperationsSnapshot = ({ reportRes, tableRes, kitchenRes, deliveryRes
     { label: 'İnternet', value: online ? 'Stabil' : 'Sorunlu', tone: online ? 'green' : 'red' },
     { label: 'Terminal', value: openTableCount > 0 ? 'Aktif' : 'Hazır', tone: 'green' },
     { label: 'Yazdırma Aracısı', value: agentOnline ? 'Çalışıyor' : agentStale ? 'Gecikmeli' : 'Çevrimdışı', tone: agentOnline ? 'green' : agentStale ? 'orange' : 'red' },
-    { label: 'Veri Senkron', value: 'Güncel', tone: 'green' }
+    { label: 'Veri Senkron', value: 'Güncel', tone: 'green' },
+    buildCallAgentStatus(callAgentRes)
   ]
 
   const alerts = [
@@ -1285,12 +1322,13 @@ export default function Dashboard() {
       setReportsError('')
 
       try {
-        const [reportRes, tableRes, kitchenRes, deliveryRes, stationRes, productsRes, ordersRes, accountsRes, menuItemsRes, categoriesRes] = await Promise.all([
+        const [reportRes, tableRes, kitchenRes, deliveryRes, stationRes, callAgentRes, productsRes, ordersRes, accountsRes, menuItemsRes, categoriesRes] = await Promise.all([
           api(`/api/reports/dashboard?${reportParams.toString()}`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api(`/api/pos/tables/overview?${params.toString()}`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api(`/api/kitchen/orders?${params.toString()}`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api(`/api/pos/delivery/orders?${deliveryParams.toString()}`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api('/api/printing/stations?system=kermes', { silent: true }),
+          api('/api/call-agents/dashboard-status', { silent: true, skipBranchHeader: true, cacheMode: 'no-store' }),
           api(`/api/reports/products?${reportParams.toString()}`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api(`/api/reports/orders?${reportParams.toString()}&status=closed`, { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
           api('/api/accounts?limit=50', { silent: true, skipBranchHeader: true, suppressBranchModal: true }),
@@ -1318,7 +1356,7 @@ export default function Dashboard() {
         })
 
         const online = typeof navigator === 'undefined' ? true : navigator.onLine !== false
-        const snapshot = createOperationsSnapshot({ reportRes, tableRes, kitchenRes, deliveryRes, stationRes, online, orderDetailsById })
+        const snapshot = createOperationsSnapshot({ reportRes, tableRes, kitchenRes, deliveryRes, stationRes, callAgentRes, online, orderDetailsById })
         setOperationsSnapshot(snapshot)
 
         if (!reportRes?.ok) {

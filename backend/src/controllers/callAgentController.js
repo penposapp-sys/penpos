@@ -15,6 +15,7 @@ import {
 } from '../services/callAgentAuthService.js'
 import { error, sendError } from '../utils/errors.js'
 import { cancelCallAgentCallsByTable, createWaiterCall } from '../services/waiterCallService.js'
+import { summarizeCallAgentDevices } from '../utils/callAgentDashboardStatus.js'
 
 const UUID_PATTERN = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const PAIRING_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{12}$/i
@@ -296,6 +297,26 @@ export const listDevices = async (req, res) => {
         }
       }))
     })
+  } catch (err) {
+    sendControllerError(res, err)
+  }
+}
+
+export const dashboardStatus = async (req, res) => {
+  try {
+    const tenantId = String(req.user?.tenantId || '').trim()
+    if (!mongoose.isValidObjectId(tenantId)) throw error('missing_tenant', 'Doğrulanmış işletme kapsamı gerekli', 403)
+    const filter = { tenantId, status: 'active' }
+    if (req.user.role === 'staff') {
+      const branchIds = Array.isArray(req.user.branchIds) ? req.user.branchIds.map(String).filter(Boolean) : []
+      if (branchIds.length === 0) return res.json({ success: true, ...summarizeCallAgentDevices([]) })
+      filter.$or = [{ branchId: { $in: branchIds } }, { branchIds: { $in: branchIds } }]
+    }
+
+    const devices = await CallAgentDevice.find(filter)
+      .select('name status lastHeartbeatAt lastHeartbeatMeta')
+      .lean()
+    res.json({ success: true, ...summarizeCallAgentDevices(devices) })
   } catch (err) {
     sendControllerError(res, err)
   }

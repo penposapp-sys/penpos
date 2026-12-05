@@ -10,6 +10,7 @@ public sealed class PenPosSerialLineReader
 {
     private readonly SerialPort port;
     private Thread thread;
+    private volatile bool stopping;
 
     public PenPosSerialLineReader(SerialPort serialPort)
     {
@@ -23,12 +24,23 @@ public sealed class PenPosSerialLineReader
         thread.Start();
     }
 
+    public void Stop()
+    {
+        stopping = true;
+    }
+
     private void ReadLoop()
     {
-        while (port.IsOpen)
+        while (!stopping)
         {
             try
             {
+                if (!port.IsOpen)
+                {
+                    ReportSerialError("USB alıcı bağlantısı kesildi.");
+                    return;
+                }
+
                 string line = port.ReadLine();
                 if (!String.IsNullOrWhiteSpace(line))
                 {
@@ -49,15 +61,20 @@ public sealed class PenPosSerialLineReader
             }
             catch (Exception exception)
             {
-                if (port.IsOpen)
+                if (!stopping)
                 {
-                    lock (Console.Out)
-                    {
-                        Console.Out.WriteLine("{\"serialError\":\"" + EscapeJson(exception.Message) + "\"}");
-                    }
+                    ReportSerialError(exception.Message);
                 }
                 return;
             }
+        }
+    }
+
+    private static void ReportSerialError(string message)
+    {
+        lock (Console.Out)
+        {
+            Console.Out.WriteLine("{\"serialError\":\"" + EscapeJson(message) + "\"}");
         }
     }
 
@@ -116,6 +133,9 @@ try {
   [Console]::Out.WriteLine('{"ok":false,"error":"' + $escapedMessage + '"}')
   exit 1
 } finally {
+  if ($reader) {
+    $reader.Stop()
+  }
   if ($port -and $port.IsOpen) {
     $port.Close()
   }

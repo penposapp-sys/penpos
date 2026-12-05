@@ -23,6 +23,12 @@ const manageDevices = [
   requireRole(['tenant_admin', 'staff']),
   requirePermission([PERMISSIONS.MANAGE_SETTINGS])
 ]
+const viewDashboardStatus = [
+  requireAuth,
+  tenantGuard,
+  requireRole(['tenant_admin', 'staff']),
+  requirePermission([PERMISSIONS.REPORTS_DASHBOARD_VIEW])
+]
 
 router.post('/pairings', pairingStartLimit, ctrl.createPairing)
 router.post('/dashboard/pairings', pairingStartLimit, ...manageDevices, requireActiveSubscription, ctrl.createDashboardPairing)
@@ -32,6 +38,7 @@ router.post('/tokens/refresh', refreshLimit, ctrl.refreshTokens)
 router.post('/devices/:deviceId/heartbeat', heartbeatLimit, requireCallAgentAuth, ctrl.heartbeat)
 router.get('/devices/:deviceId/tables', rfActionLimit, requireCallAgentAuth, ctrl.listRfTables)
 router.post('/devices/:deviceId/actions', rfActionLimit, requireCallAgentAuth, ctrl.performRfAction)
+router.get('/dashboard-status', ...viewDashboardStatus, requireActiveSubscription, ctrl.dashboardStatus)
 router.get('/branches', ...manageDevices, requireActiveSubscription, ctrl.listBranches)
 router.get('/devices', ...manageDevices, requireActiveSubscription, ctrl.listDevices)
 router.post('/devices/:deviceId/revoke', ...manageDevices, ctrl.revokeDevice)
